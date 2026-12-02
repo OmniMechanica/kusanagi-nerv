@@ -223,7 +223,8 @@ async def test_interrupted_s3_download_preserves_uncertain_outcome(monkeypatch):
                 },
             )
             controller = Controller(None, executor)
-            for _ in range(5):
+            interrupted_reads = 5
+            for _ in range(interrupted_reads):
                 observation = await controller._call(
                     lambda: executor._failed(
                         record, {"driver_exit_code": WORKER_LOST_EXIT}
@@ -237,8 +238,22 @@ async def test_interrupted_s3_download_preserves_uncertain_outcome(monkeypatch):
             assert recovered.status == ExecutionStatus.FAILED
             assert recovered.failure_kind == FailureKind.TRANSIENT
             assert recovered.retry_checkpoint == checkpoint
+            assert recovered.checkpoint_reconciled
             s3.assert_no_pending_responses()
         assert raw.closed and short.closed
+        print(
+            "CHAOS_DRILL "
+            + json.dumps(
+                {
+                    "scenario": "s3-read-interruption",
+                    "evidence": "SIMULATED",
+                    "uncertain_reads": interrupted_reads,
+                    "observation_after_read_recovery": recovered.status,
+                    "failure_kind": recovered.failure_kind,
+                    "verified_epoch": recovered.retry_checkpoint.epoch,
+                }
+            )
+        )
     finally:
         await executor.aclose()
 

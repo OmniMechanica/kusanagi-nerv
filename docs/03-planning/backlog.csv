@@ -18,7 +18,7 @@ MLP-016,P0,Week 3,16,"GPU scheduling, capacity and topology design",MLP-015,2–
 MLP-017,P1,Week 3,17,"Multi-tenancy, authorization and quota fairness","MLP-005,MLP-016",3–4 h,"Tenant A cannot inspect, cancel or deploy Tenant B resources.",Planned,
 MLP-018,P1,Week 3,18,"Prometheus metrics, autoscaling signals and cost model","MLP-011,MLP-016",3–4 h,Metrics endpoint reports bounded-cardinality signals.,Planned,
 MLP-019,P1,Week 3,19,"Architecture decisions, Flyte comparison, CI and security","MLP-015,MLP-017,MLP-018",3–4 h,"All architecture decisions have context, alternatives, consequences.",Planned,
-MLP-020,P0,Week 3,20,Controlled chaos drill and 60-minute platform design mock,"MLP-007,MLP-010,MLP-013",3–5 h,At least two actual failure cases have reproducible evidence.,Planned,
+MLP-020,P0,Week 3,20,Controlled chaos drill and 60-minute platform design mock,"MLP-007,MLP-010,MLP-013",3–5 h,At least two actual failure cases have reproducible evidence.,In review,TESTED-CPU failure drill and simulated S3 interruption recorded. The scored design mock is pending.
 MLP-021,P0,Week 3,21,Final demo and full interview rehearsal,"MLP-014,MLP-016,MLP-020",3–5 h,Demo reliably reproduces using documented commands/environment.,Planned,
 MLP-022,P2,Stretch,Stretch,Actual GPU train run and telemetry,"MLP-009,MLP-016",3–6 h,Real `nvidia-smi`/DCGM trace and GPU execution logs exist.,Planned,
 MLP-023,P2,Stretch,Stretch,Multi-GPU DDP/FSDP and NCCL experiment,MLP-022,6–10 h,"Actual multi-GPU logs show world size, synchronization and result.",Planned,

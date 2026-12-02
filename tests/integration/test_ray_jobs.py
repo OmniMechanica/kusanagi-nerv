@@ -117,11 +117,16 @@ def controller_process(
         script = """import os
 from kusanagi_nerv.executors.ray_jobs import RayJobsExecutor
 from kusanagi_nerv.controller.__main__ import main
-original = RayJobsExecutor.submit
-async def crash(self, claim):
-    await original(self, claim)
-    os._exit(23)
-RayJobsExecutor.submit = crash
+original = RayJobsExecutor._request
+async def crash(self, method, path, **kwargs):
+    is_submission = method == "POST" and path == "/api/jobs/"
+    if is_submission:
+        kwargs["timeout"] = 6
+    response = await original(self, method, path, **kwargs)
+    if is_submission and response.status_code == 200:
+        os._exit(23)
+    return response
+RayJobsExecutor._request = crash
 main()
 """
         command = [sys.executable, "-c", script]
@@ -131,11 +136,11 @@ main()
         "--ray-info-file",
         str(ray_info_file),
         "--lease-seconds",
-        "6",
+        "30" if crash_after_submit else "6",
         "--poll-seconds",
         "0.1",
         "--executor-timeout-seconds",
-        "1.5",
+        "8" if crash_after_submit else "1.5",
     ]
     if kill_after_epoch is not None:
         command += ["--experiment-kill-after-epoch", str(kill_after_epoch)]
@@ -253,16 +258,41 @@ async def test_crash_after_ray_acceptance_before_ledger_acknowledgement(
             original = await attempt_row(engine)
             assert original["accepted_at"] is None
             assert original["dispatch_started_at"] is not None
-            assert (
-                await ray_executor.client.get(f"/api/jobs/{original['submission_id']}")
-            ).status_code == 200
+            remote = await ray_executor.client.get(
+                f"/api/jobs/{original['submission_id']}"
+            )
+            assert remote.status_code == 200
             with controller_process(postgres_url, ray_info_file) as second:
                 final = await wait_status(client, location, "succeeded", process=second)
             recovered = await attempt_row(engine)
             assert final["attempt"] == 1
             assert recovered["submission_id"] == original["submission_id"]
             assert recovered["lease_epoch"] == original["lease_epoch"] + 1
-            await assert_one_workload(ray_executor, recovered)
+            events = await assert_one_workload(ray_executor, recovered)
+            print(
+                "CHAOS_DRILL "
+                + json.dumps(
+                    {
+                        "scenario": "controller-crash-after-ray-acceptance",
+                        "evidence": "TESTED-CPU",
+                        "job_id": final["job_id"],
+                        "controller_exit_code": first.returncode,
+                        "ray_lookup_after_crash": remote.status_code,
+                        "accepted_in_ledger_before_recovery": original["accepted_at"]
+                        is not None,
+                        "submission_id": recovered["submission_id"],
+                        "lease_epochs": [
+                            original["lease_epoch"],
+                            recovered["lease_epoch"],
+                        ],
+                        "attempts": final["attempt"],
+                        "workload_starts": sum(
+                            event["event"] == "started" for event in events
+                        ),
+                        "job_status": final["status"],
+                    }
+                )
+            )
 
 
 async def test_concurrent_duplicate_submissions_and_completion_between_polls(
@@ -324,10 +354,10 @@ async def test_cancel_before_running_observation_waits_for_delayed_submit(
                 await asyncio.wait_for(arrived.wait(), timeout=10)
                 cancelled = await client.post(location + "/cancel")
                 assert cancelled.json()["status"] == "cancelling"
-                assert (
-                    await ray_executor.cancel(claim.submission_id)
-                ).status == ExecutionStatus.UNKNOWN
-                assert (await client.get(location)).json()["status"] == "cancelling"
+                early_stop = await ray_executor.cancel(claim.submission_id)
+                assert early_stop.status == ExecutionStatus.UNKNOWN
+                pending_state = (await client.get(location)).json()["status"]
+                assert pending_state == "cancelling"
             finally:
                 release.set()
                 await pending
@@ -341,14 +371,32 @@ async def test_cancel_before_running_observation_waits_for_delayed_submit(
             row = await attempt_row(engine)
             assert row["dispatch_revoked_at"] is not None
             assert row["started_at"] is None
-            assert (await client.get(location)).json()["status"] == "cancelled"
+            final = (await client.get(location)).json()
+            assert final["status"] == "cancelled"
             # A truly late duplicate wire request is rejected by the retained Ray
             # identity, even after the controller has committed cancellation.
             repeated = await ray_executor.client.post("/api/jobs/", json=submitted)
             assert repeated.status_code != 200
-            assert (
-                await ray_executor.lookup(claim.submission_id)
-            ).status == ExecutionStatus.CANCELLED
+            assert f"Job with submission_id {claim.submission_id} already exists" in (
+                repeated.text
+            )
+            observed = await ray_executor.lookup(claim.submission_id)
+            assert observed.status == ExecutionStatus.CANCELLED
+            print(
+                "CHAOS_DRILL "
+                + json.dumps(
+                    {
+                        "scenario": "cancel-during-dispatch",
+                        "evidence": "TESTED-CPU",
+                        "job_id": final["job_id"],
+                        "submission_id": claim.submission_id,
+                        "first_stop_observation": early_stop.status,
+                        "job_states": [pending_state, final["status"]],
+                        "late_submit_http_status": repeated.status_code,
+                        "final_ray_observation": observed.status,
+                    }
+                )
+            )
 
 
 async def test_confirmed_ray_failure_does_not_retry_without_transient_evidence(
