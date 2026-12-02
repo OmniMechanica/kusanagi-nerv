@@ -17,6 +17,10 @@ The core final demo requires the CPU path and KubeRay/GPU design evidence (`MLP-
 
 ## Failure scenarios
 
+Run the [automated CPU failure drill](../06-engineering/cpu-pipeline.md#run-the-failure-drill)
+before the walkthrough. Use its evidence to explain the controller crash,
+worker loss, cancellation race and simulated S3 interruption.
+
 - Controller crash during dispatch: lease expiry/reconciliation must avoid uncontrolled duplicate execution.
 - Worker failure after checkpoint: no total restart from epoch 0.
 - S3 temporary unavailable: retryable vs fatal errors, no false success.

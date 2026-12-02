@@ -3,6 +3,18 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
+tests=(tests/integration/test_cpu_pipeline.py)
+if [[ "${1:-}" == --chaos ]]; then
+    shift
+    unset KUSANAGI_TEST_RAY_INFO
+    tests=(
+        tests/integration/test_ray_jobs.py::test_crash_after_ray_acceptance_before_ledger_acknowledgement
+        tests/integration/test_ray_jobs.py::test_cancel_before_running_observation_waits_for_delayed_submit
+        'tests/integration/test_cpu_pipeline.py::test_public_cpu_pipeline[worker-loss]'
+        tests/integration/test_training_recovery.py::test_interrupted_s3_download_preserves_uncertain_outcome
+    )
+fi
+
 docker=(docker)
 if [[ -n "${KUSANAGI_DOCKER_CONTEXT:-}" ]]; then
     docker+=(--context "$KUSANAGI_DOCKER_CONTEXT")
@@ -34,4 +46,4 @@ else
     export KUSANAGI_TEST_SERVING_PYTHON="$environments/recovery/bin/python"
 fi
 
-"$environments/recovery/bin/python" -m pytest -q -s tests/integration/test_cpu_pipeline.py "$@"
+"$environments/recovery/bin/python" -m pytest -q -s "${tests[@]}" "$@"

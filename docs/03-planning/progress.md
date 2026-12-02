@@ -1,7 +1,7 @@
 # Progress tracker and evidence journal
 
 **Last updated:** 2026-11-18\
-**Status:** MLP-001–010 are integrated into main. MLP-011, MLP-013 and MLP-015–016 are in local review. Learning checkpoints remain pending.
+**Status:** Main includes MLP-001–011 and MLP-013–016 after [PR #14](https://github.com/OmniMechanica/kusanagi-nerv/pull/14). The MLP-020 CPU drill is in review. Learning checkpoints remain pending.
 
 ## Checkpoint gates
 
@@ -35,7 +35,7 @@ Gate D can proceed without full Gate C. Record deferred P1 work explicitly and l
 | 17 | MLP-017 | Planned | — | — |
 | 18 | MLP-018 | Planned | — | — |
 | 19 | MLP-019 | Planned | — | — |
-| 20 | MLP-020 | Planned | — | — |
+| 20 | MLP-020 | In review | [Controlled failure drill](#2026-12-02--mlp-020--controlled-failure-drill) | Complete and score the 60-minute design mock |
 | 21 | MLP-021 | Planned | — | — |
 
 ## Evidence entry template
@@ -297,5 +297,16 @@ artifact   s3://kusanagi-training/jobs/06ccf896-1f7b-4e9a-ac9d-b8f65fb918f8/atte
 - The CPU runner discovers the published PostgreSQL and S3 ports unless explicit URLs are configured. The live test used custom ports supplied through a Compose environment file. Both public CPU cases returned HTTP `200`. The interrupted case restored Adam step 12 and resumed at epoch 3.
 - The live kind smoke test returned `[1.0, 3.0]` for the baseline and HTTP `422` for an overflowing finite batch. The GPU probe now requires exactly one device enumerated by the CUDA driver. Five simulated driver cases covered zero and multiple devices, initialization and enumeration failures, and the successful result. Physical GPU execution remains **DESIGN-ONLY**.
 - Verification passed 252 fast tests, 32 CPU E2E and PostgreSQL integration cases, and the separate live Serve test with both nonfinite artifacts. The database checks included Alembic schema comparison.
+
+## 2026-12-02 — MLP-020 — Controlled failure drill
+
+- On merged main `0f36bba`, the ordinary CPU pipeline served model `ca7711a6-3fb9-48f4-879f-facb151cae1b` at `v1` with HTTP `200`. It used one training submission. Both CPU scenarios returned predictions matching the registered artifact and an uninterrupted local training reference.
+- `KUSANAGI_DOCKER_CONTEXT=desktop-linux UV_OFFLINE=1 scripts/test-cpu-pipeline.sh --chaos --tb=short --maxfail=1` passed all four cases in 137.97 seconds of pytest runtime on macOS with Ray 2.60, PostgreSQL and SeaweedFS. See the [runbook](../06-engineering/cpu-pipeline.md#run-the-failure-drill) for the evidence records.
+- **TESTED-CPU.** The controller exited with code `23` after Ray accepted `kusanagi-7b55fb33-8aeb-4bb9-bba5-72e4012789e0`. An authenticated lookup returned HTTP `200` while PostgreSQL still lacked an acceptance timestamp. A new controller moved the lease from epoch `1` to `2` and recorded `succeeded` with one attempt and one workload start.
+- **TESTED-CPU.** Job `4f0ad401-078c-41fd-ae08-9354de3372fc` stayed `cancelling` after the first stop returned `unknown`. Ray confirmed its stop, the ledger recorded `cancelled`, and a later submit returned HTTP `500` with Ray's duplicate-submission error for the same ID.
+- **TESTED-CPU.** Job `a0fe3dbc-059b-4191-b421-6910d2107d22` lost its rank-zero worker after epoch 2. The second submission restored Adam step `12` from the verified checkpoint and began epoch `3`. The public prediction route returned HTTP `200` for model `9deb5b21-4e3e-45b5-811b-0b7f27572147`.
+- **SIMULATED.** Five interrupted or incomplete S3 reads kept the failure outcome unknown. A complete read verified the epoch-2 checkpoint and allowed a transient failure with a retry checkpoint.
+- The first rerun hit a Ray dashboard agent port collision from an interrupted local test. Graceful shutdown released the port. The runbook records the check. Loss of the Ray head and its job history, a live object-store outage and GPU fault recovery need their own verification. GPU fault recovery is **DESIGN-ONLY** in this drill.
+- The [60-minute design mock](tasks/MLP-020.md#interview-drill) still needs a score and documented improvement areas.
 
 The [backlog CSV](backlog.csv) also tracks ticket statuses and dependencies. Keep both consistent as tasks complete.

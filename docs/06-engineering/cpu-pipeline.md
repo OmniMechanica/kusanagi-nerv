@@ -40,6 +40,38 @@ On macOS run pytest in the recovery environment with
 `KUSANAGI_TEST_SERVING_PYTHON` set to the serving environment's `bin/python`.
 See [model deployment](model-deployment.md) for the separate serving setup.
 
+## Run the failure drill
+
+```bash
+scripts/test-cpu-pipeline.sh --chaos
+```
+
+On macOS with a different default Docker context, set
+`KUSANAGI_DOCKER_CONTEXT=desktop-linux`. The drill starts its own Ray
+clusters and uses disposable database fixtures, ignoring
+`KUSANAGI_TEST_RAY_INFO`.
+If a previous run was interrupted, check whether its Ray dashboard agent
+still owns port `52365` before restarting. Identify the old test runtime
+through its cluster info file and stop that runtime with `SIGTERM`.
+
+| Scenario | Evidence | Expected observation |
+| --- | --- | --- |
+| Controller exits after Ray accepts a job and before the ledger records acceptance | TESTED-CPU | Ray lookup finds the submission. A new lease epoch reconciles the same attempt and submission. The job succeeds with one workload start. |
+| Cancel while the Ray POST is delayed | TESTED-CPU | The job stays `cancelling` while the first stop outcome is unknown. A confirmed stop yields `cancelled`. Ray rejects a later duplicate submission. |
+| Rank-zero worker dies after writing epoch 2 | TESTED-CPU | A new submission restores Adam step 12 and starts epoch 3. The registered model serves an HTTP `200` prediction. |
+| Interrupted or incomplete S3 reads | SIMULATED | The failure outcome remains `unknown` until the adapter can verify the checkpoint. A complete read permits a transient failure with a valid retry checkpoint. |
+
+The drill emits `CHAOS_DRILL` JSON for the controller, cancellation and S3
+cases and `CPU_PIPELINE` JSON for worker loss. Keep the pytest exit status
+and these records together when presenting results. In the controller
+case the Ray head stays live. Recovery after Ray loses its job history
+requires separate evidence. The S3 simulation models the adapter's decision
+with incomplete data. GPU execution remains design-only.
+
+Use the [MLP-020 checklist](../03-planning/tasks/MLP-020.md) and
+[design scorecard](../05-interview-prep/readiness-and-scores.md#system-design-scorecard)
+to debrief the observed outcomes.
+
 ## Evidence
 
 - Both scenarios receive `202` and a durable `Location` before the training
